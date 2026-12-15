@@ -654,6 +654,7 @@ function CoverResult({ taskId, source, cover, meta, raw }: { taskId: string; sou
     'seedream-5.5': tx('settings.image.profile.seedream55'),
     'openai-images': tx('settings.image.profile.openai'),
     'gemini-image': tx('settings.image.profile.gemini'),
+    'openrouter-images': tx('settings.image.profile.openrouter'),
   }
   const facts = [
     [tx("workflow.task.model"), info.model],

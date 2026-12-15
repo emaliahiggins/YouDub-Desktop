@@ -18,7 +18,7 @@ import httpx
 from PIL import Image, ImageOps
 
 from .errors import AppError
-from .llm import _build_client, _extract_error_message
+from .llm import _build_client, _extract_error_message, openrouter_attribution_headers
 from .settings import ImageProviderConfig, provider_requires_api_key
 
 MAX_SOURCE_IMAGE_DIM = 2048
@@ -48,6 +48,34 @@ def normalize_gemini_image_endpoint(base_url: str, model: str) -> str:
     if clean_model.startswith("models/"):
         clean_model = clean_model[len("models/") :]
     return f"{base}/models/{urllib.parse.quote(clean_model, safe='-_.')}:generateContent"
+
+
+def normalize_openrouter_image_endpoint(base_url: str) -> str:
+    base = base_url.strip().rstrip("/")
+    if base.endswith("/images/generations"):
+        return base[: -len("/generations")]
+    if base.endswith("/images/edits"):
+        return base[: -len("/edits")]
+    return base if base.endswith("/images") else base + "/images"
+
+
+def build_openrouter_cover_payload(
+    *, model: str, prompt: str, image_base64: str, aspect_ratio: str = "16:9"
+) -> dict[str, Any]:
+    payload: dict[str, Any] = {
+        "model": model,
+        "prompt": prompt,
+        "input_references": [
+            {
+                "type": "image_url",
+                "image_url": {"url": f"data:image/jpeg;base64,{image_base64}"},
+            }
+        ],
+        "response_format": "b64_json",
+    }
+    if aspect_ratio in {"16:9", "4:3_padded"}:
+        payload["aspect_ratio"] = "16:9"
+    return payload
 
 
 def build_gemini_cover_payload(*, prompt: str, image_base64: str) -> dict[str, Any]:
@@ -215,11 +243,12 @@ def _provider_headers(provider: ImageProviderConfig, model: str, api_key: str) -
     if provider_requires_api_key(provider) and not api_key.strip():
         raise AppError(422, "PROVIDER_NOT_CONFIGURED", f"API key is missing for provider {provider.name}.")
     key = api_key.strip()
-    if not key:
-        return {}
-    if provider.protocol == "gemini":
-        return {"x-goog-api-key": key}
-    return {"Authorization": f"Bearer {key}"}
+    headers: dict[str, str] = {}
+    if key:
+        headers = {"x-goog-api-key": key} if provider.protocol == "gemini" else {"Authorization": f"Bearer {key}"}
+    preset = "openrouter" if provider.protocol == "openrouter" else provider.preset
+    headers.update(openrouter_attribution_headers(provider.base_url, preset))
+    return headers
 
 
 def _check_response(response: httpx.Response) -> None:
@@ -388,6 +417,14 @@ async def translate_cover(
         payload = build_gemini_cover_payload(prompt=prompt, image_base64=encoded)
         profile_name = "gemini-image"
         progress_label = "Translating cover image"
+    elif protocol == "openrouter":
+        original_size, encoded = await asyncio.to_thread(encode_source_cover_jpeg, source_image_path)
+        endpoint = normalize_openrouter_image_endpoint(provider.base_url)
+        payload = build_openrouter_cover_payload(
+            model=chosen_model, prompt=prompt, image_base64=encoded, aspect_ratio=aspect_ratio,
+        )
+        profile_name = "openrouter-images"
+        progress_label = "Translating cover image"
     else:
         raise AppError(422, "INVALID_CONFIG", f"Unsupported image protocol: {protocol}")
     if on_progress:
@@ -507,6 +544,19 @@ async def probe_image_provider(
                 )
                 profile_name = seedream_profile.name
                 await _generate(client, normalize_ark_image_endpoint(provider.base_url), headers, payload)
+            elif protocol == "openrouter":
+                profile_name = "openrouter-images"
+                await _generate(
+                    client,
+                    normalize_openrouter_image_endpoint(provider.base_url),
+                    headers,
+                    build_openrouter_cover_payload(
+                        model=model,
+                        prompt="Make the image blue.",
+                        image_base64=probe_b64,
+                        aspect_ratio="original",
+                    ),
+                )
             else:
                 raise AppError(422, "INVALID_CONFIG", f"Unsupported image protocol: {protocol}")
         except (httpx.TransportError, httpx.HTTPStatusError) as exc:

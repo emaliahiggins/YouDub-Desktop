@@ -334,3 +334,49 @@ async def test_probe_reports_provider_and_transport_errors(provider, failure, co
     with pytest.raises(AppError) as error:
         await probe_connection(provider, "test", transport=httpx.MockTransport(handler))
     assert error.value.code == code
+
+
+@pytest.mark.anyio
+async def test_openrouter_sends_attribution_headers_and_other_providers_do_not():
+    seen: list[tuple[str, str, dict[str, str]]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append((request.method, str(request.url), dict(request.headers)))
+        if request.method == "GET":
+            return httpx.Response(200, json={"data": [{"id": "openai/gpt-4o-mini"}]})
+        return httpx.Response(200, json={"choices": [{"message": {"content": "OK"}}]})
+
+    transport = httpx.MockTransport(handler)
+    or_preset = PRESETS["openrouter"]
+    or_provider = LLMProviderConfig(
+        id="openrouter-1",
+        name=or_preset["name"],
+        protocol=or_preset["protocol"],
+        preset=or_preset["id"],
+        base_url=or_preset["base_url"],
+        default_model=or_preset["default_model"],
+    )
+    models = await discover_models(or_provider, "sk-or-test", transport=transport)
+    assert models == ["openai/gpt-4o-mini"]
+    probe = await probe_connection(or_provider, "sk-or-test", transport=transport)
+    assert probe["ok"] is True
+
+    for method, url, headers in seen:
+        assert "openrouter.ai" in url
+        assert headers.get("http-referer") == llm.OPENROUTER_APP_HEADERS["HTTP-Referer"]
+        assert headers.get("x-title") == llm.OPENROUTER_APP_HEADERS["X-Title"]
+
+    seen.clear()
+    other_provider = LLMProviderConfig(
+        id="deepseek-1",
+        name="DeepSeek",
+        protocol="openai",
+        preset="deepseek",
+        base_url="https://api.deepseek.com/v1",
+        default_model="deepseek-chat",
+    )
+    await discover_models(other_provider, "sk-ds-test", transport=transport)
+    await probe_connection(other_provider, "sk-ds-test", transport=transport)
+    for _, _, headers in seen:
+        assert "http-referer" not in headers
+        assert "x-title" not in headers

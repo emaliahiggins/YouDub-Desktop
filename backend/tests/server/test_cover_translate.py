@@ -778,3 +778,95 @@ def test_image_provider_crud_supports_multiple_protocols_and_guards_last_provide
     cannot_delete_last = client.delete("/api/image/providers/volcengine")
     assert cannot_delete_last.status_code == 400
     assert cannot_delete_last.json()["error"]["code"] == "LAST_PROVIDER"
+
+
+def test_openrouter_endpoint_normalization():
+    expected = "https://openrouter.ai/api/v1/images"
+    for url in (
+        "https://openrouter.ai/api/v1",
+        "https://openrouter.ai/api/v1/",
+        "https://openrouter.ai/api/v1/images",
+        "https://openrouter.ai/api/v1/images/generations",
+        "https://openrouter.ai/api/v1/images/edits",
+    ):
+        assert cover.normalize_openrouter_image_endpoint(url) == expected
+
+
+def test_openrouter_cover_translate_and_probe_send_attribution_headers_and_references(tmp_path):
+    source = tmp_path / "source.jpg"
+    Image.new("RGB", (64, 36), "navy").save(source, format="JPEG")
+    output = tmp_path / "out.jpg"
+    out_bytes = BytesIO()
+    Image.new("RGB", (128, 72), "gold").save(out_bytes, format="PNG")
+    out_b64 = base64.b64encode(out_bytes.getvalue()).decode("ascii")
+
+    seen: list[tuple[str, dict[str, str], dict]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append((str(request.url), dict(request.headers), json.loads(request.content.decode("utf-8"))))
+        return httpx.Response(200, json={"data": [{"b64_json": out_b64}]})
+
+    transport = httpx.MockTransport(handler)
+    provider = ImageProviderConfig(
+        id="openrouter-img",
+        name="OpenRouter",
+        protocol="openrouter",
+        preset="openrouter",
+        base_url="https://openrouter.ai/api/v1",
+        default_model="bytedance-seed/seedream-5-5",
+        models=["bytedance-seed/seedream-5-5"],
+    )
+    meta = asyncio.run(
+        cover.translate_cover(
+            source,
+            output,
+            provider=provider,
+            api_key="sk-or-test-img",
+            target_language="en",
+            aspect_ratio="16:9",
+            transport=transport,
+        )
+    )
+    assert meta["profile"] == "openrouter-images"
+    assert meta["width"] == 1280 and meta["height"] == 720
+    url, headers, payload = seen[0]
+    assert url == "https://openrouter.ai/api/v1/images"
+    assert headers.get("authorization") == "Bearer sk-or-test-img"
+    assert headers.get("http-referer") == "https://github.com/liuzhao1225/YouDub-Desktop"
+    assert headers.get("x-title") == "YouDub Desktop"
+    assert payload["model"] == "bytedance-seed/seedream-5-5"
+    assert payload["aspect_ratio"] == "16:9"
+    assert payload["response_format"] == "b64_json"
+    refs = payload["input_references"]
+    assert len(refs) == 1 and refs[0]["type"] == "image_url"
+    assert refs[0]["image_url"]["url"].startswith("data:image/jpeg;base64,")
+
+    probe = asyncio.run(cover.probe_image_provider(provider, "sk-or-test-img", transport=transport))
+    assert probe["ok"] is True and probe["profile"] == "openrouter-images"
+    assert seen[1][1].get("http-referer") == "https://github.com/liuzhao1225/YouDub-Desktop"
+    assert seen[1][1].get("x-title") == "YouDub Desktop"
+    assert "aspect_ratio" not in seen[1][2]
+
+
+def test_openrouter_image_provider_crud_keeps_default_untouched(dag_server):
+    client, _ = dag_server
+    initial = client.get("/api/image/providers").json()["items"]
+    assert [item["id"] for item in initial] == ["volcengine"]
+    assert initial[0]["protocol"] == "volcengine"
+
+    put = client.put(
+        "/api/image/providers/openrouter-cover",
+        json={
+            "name": "OpenRouter",
+            "protocol": "openrouter",
+            "preset": "openrouter",
+            "base_url": "https://openrouter.ai/api/v1",
+            "default_model": "bytedance-seed/seedream-5-5",
+            "models": ["bytedance-seed/seedream-5-5"],
+            "enabled": True,
+            "api_key": "sk-or-custom-img",
+        },
+    )
+    assert put.status_code == 200
+    assert put.json()["protocol"] == "openrouter"
+    assert put.json()["available"] is True

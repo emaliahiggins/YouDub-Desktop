@@ -443,3 +443,26 @@ it('adds, tests, saves, and deletes a custom OpenAI-compatible image provider', 
   await user.click(screen.getByRole('button', { name: '删除' }))
   await waitFor(() => expect(request).toHaveBeenCalledWith('/api/image/providers/openai-image', { method: 'DELETE' }))
 })
+
+it('switches a new image provider to the opt-in OpenRouter protocol and saves it', async () => {
+  const user = userEvent.setup()
+  const { body } = mountImageSettings()
+  await screen.findByRole('button', { name: /火山方舟 \(Seedream\)/ })
+  await user.click(screen.getByRole('button', { name: '添加生图服务' }))
+  await user.click(screen.getByRole('button', { name: '接口协议' }))
+  await user.click(screen.getByRole('menuitem', { name: 'OpenRouter' }))
+
+  expect(screen.getByRole('textbox', { name: '服务地址 (Base URL)' })).toHaveValue('https://openrouter.ai/api/v1')
+  expect(screen.getByRole('textbox', { name: '默认模型' })).toHaveValue('bytedance-seed/seedream-5-5')
+  expect(screen.getByText('兼容模式').closest('[aria-live="polite"]')!).toHaveTextContent('OpenRouter Images 模式')
+
+  await user.type(screen.getByLabelText('API Key'), 'sk-or-img')
+  await user.click(screen.getByRole('button', { name: '保存' }))
+  expect(await screen.findByText('已保存')).toBeVisible()
+  expect(body('/api/image/providers/openai-image', 'PUT')).toMatchObject({
+    protocol: 'openrouter',
+    base_url: 'https://openrouter.ai/api/v1',
+    default_model: 'bytedance-seed/seedream-5-5',
+    api_key: 'sk-or-img',
+  })
+})

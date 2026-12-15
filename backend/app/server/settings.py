@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 from .errors import AppError
 
 ProtocolKind = Literal["openai", "anthropic", "gemini"]
-ImageProtocolKind = Literal["volcengine", "openai", "gemini"]
+ImageProtocolKind = Literal["volcengine", "openai", "gemini", "openrouter"]
 ThemeMode = Literal["system", "light", "dark"]
 UiLanguage = Literal["zh", "en", "ja"]
 
@@ -39,6 +39,12 @@ OPENAI_IMAGE_MODEL_PRESETS = [
 GEMINI_IMAGE_MODEL_PRESETS = [
     "gemini-2.5-flash-image",
     "gemini-3-pro-image-preview",
+]
+DEFAULT_OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
+OPENROUTER_IMAGE_MODEL_PRESETS = [
+    "bytedance-seed/seedream-5-5",
+    "google/gemini-2.5-flash-image",
+    "black-forest-labs/flux.2-klein-4b",
 ]
 IMAGE_SECRET_PREFIX = "image:"
 

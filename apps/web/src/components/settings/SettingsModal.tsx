@@ -47,7 +47,7 @@ export interface LLMProviderView {
   unavailableReason: string | null
 }
 
-export type ImageProtocolKind = 'volcengine' | 'openai' | 'gemini'
+export type ImageProtocolKind = 'volcengine' | 'openai' | 'gemini' | 'openrouter'
 
 export interface ImageProviderView {
   id: string
@@ -134,6 +134,12 @@ const OPENAI_IMAGE_MODELS = ['gpt-image-1.5', 'gpt-image-1', 'gpt-image-1-mini']
 
 const GEMINI_IMAGE_MODELS = ['gemini-2.5-flash-image', 'gemini-3-pro-image-preview']
 
+const OPENROUTER_IMAGE_MODELS = [
+  'bytedance-seed/seedream-5-5',
+  'google/gemini-2.5-flash-image',
+  'black-forest-labs/flux.2-klein-4b',
+]
+
 interface ImagePreset {
   id: string
   name: string
@@ -167,6 +173,14 @@ const IMAGE_PRESETS: ImagePreset[] = [
     base_url: 'https://generativelanguage.googleapis.com',
     default_model: GEMINI_IMAGE_MODELS[0],
     models: [...GEMINI_IMAGE_MODELS],
+  },
+  {
+    id: 'openrouter-image',
+    name: 'OpenRouter',
+    protocol: 'openrouter',
+    base_url: 'https://openrouter.ai/api/v1',
+    default_model: OPENROUTER_IMAGE_MODELS[0],
+    models: [...OPENROUTER_IMAGE_MODELS],
   },
 ]
 
@@ -225,6 +239,9 @@ function imageProfileLabel(
   }
   if (rawProfile === 'gemini-image' || (!rawProfile && protocol === 'gemini')) {
     return tx('settings.image.profile.gemini')
+  }
+  if (rawProfile === 'openrouter-images' || (!rawProfile && protocol === 'openrouter')) {
+    return tx('settings.image.profile.openrouter')
   }
   if (rawProfile) return rawProfile
   return tx(SEEDREAM_PROFILE_KEYS[detectSeedreamProfile(model)])
@@ -570,12 +587,16 @@ function ImageProviderEditor({
     ? tx(SEEDREAM_PROFILE_KEYS[profile])
     : protocol === 'openai'
       ? tx('settings.image.profile.openai')
-      : tx('settings.image.profile.gemini')
+      : protocol === 'openrouter'
+        ? tx('settings.image.profile.openrouter')
+        : tx('settings.image.profile.gemini')
   const compatParams = isVolcengine
     ? SEEDREAM_PROFILE_PARAMS[profile]
     : protocol === 'openai'
       ? 'POST /images/edits · multipart image + prompt'
-      : 'POST /v1beta/models/{model}:generateContent · x-goog-api-key'
+      : protocol === 'openrouter'
+        ? 'POST /images · JSON input_references + prompt'
+        : 'POST /v1beta/models/{model}:generateContent · x-goog-api-key'
 
   function handleProtocolChange(nextProtocol: ImageProtocolKind) {
     const prevPreset = imagePresetForProtocol(protocol)
@@ -649,6 +670,7 @@ function ImageProviderEditor({
             <option value="volcengine">{tx('settings.image.protocol.volcengine')}</option>
             <option value="openai">{tx('settings.image.protocol.openai')}</option>
             <option value="gemini">{tx('settings.image.protocol.gemini')}</option>
+            <option value="openrouter">{tx('settings.image.protocol.openrouter')}</option>
           </NativeSelect>
         </div>
       </div>

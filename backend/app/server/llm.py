@@ -176,12 +176,15 @@ def _is_loopback_url(url: str) -> bool:
 
 
 def _is_openrouter_url(url: str) -> bool:
-    host = (urllib.parse.urlsplit(url.strip()).hostname or "").lower()
+    parsed = urllib.parse.urlsplit(url.strip())
+    if parsed.scheme.lower() not in {"http", "https"}:
+        return False
+    host = (parsed.hostname or "").lower()
     return host == "openrouter.ai" or host.endswith(".openrouter.ai")
 
 
-def openrouter_attribution_headers(base_url: str, preset: str = "") -> dict[str, str]:
-    if preset == "openrouter" or _is_openrouter_url(base_url):
+def openrouter_attribution_headers(base_url: str) -> dict[str, str]:
+    if _is_openrouter_url(base_url):
         return dict(OPENROUTER_APP_HEADERS)
     return {}
 
@@ -313,7 +316,7 @@ async def _complete_chat_with_client(
         headers = {"Content-Type": "application/json"}
         if api_key.strip():
             headers["Authorization"] = f"Bearer {api_key.strip()}"
-        headers.update(openrouter_attribution_headers(provider.base_url, provider.preset))
+        headers.update(openrouter_attribution_headers(provider.base_url))
         openai_messages = [{"role": "system", "content": system}, *messages] if system else list(messages)
         body: dict[str, Any] = {
             "model": chosen_model,
@@ -455,7 +458,7 @@ async def discover_models(
         if provider.protocol == "openai":
             base = _normalize_openai_base(provider.base_url)
             headers = {"Authorization": f"Bearer {api_key.strip()}"} if api_key.strip() else {}
-            headers.update(openrouter_attribution_headers(provider.base_url, provider.preset))
+            headers.update(openrouter_attribution_headers(provider.base_url))
             response = await client.get(f"{base}/models", headers=headers)
             if response.status_code >= 400:
                 raise AppError(502, "LLM_REQUEST_FAILED", _extract_error_message(response))

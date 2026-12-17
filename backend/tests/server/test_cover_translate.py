@@ -870,3 +870,44 @@ def test_openrouter_image_provider_crud_keeps_default_untouched(dag_server):
     assert put.status_code == 200
     assert put.json()["protocol"] == "openrouter"
     assert put.json()["available"] is True
+
+
+def test_non_openrouter_image_hosts_do_not_receive_openrouter_attribution_headers():
+    providers = [
+        ImageProviderConfig(
+            id="volcengine",
+            name="Volcengine",
+            protocol="volcengine",
+            preset="volcengine",
+            base_url="https://ark.cn-beijing.volces.com/api/v3",
+            default_model="doubao-seedream-5-5-261028",
+        ),
+        ImageProviderConfig(
+            id="openai-img",
+            name="OpenAI",
+            protocol="openai",
+            preset="openai",
+            base_url="https://api.openai.com/v1",
+            default_model="gpt-image-1.5",
+        ),
+        ImageProviderConfig(
+            id="gemini-img",
+            name="Gemini",
+            protocol="gemini",
+            preset="gemini",
+            base_url="https://generativelanguage.googleapis.com",
+            default_model="gemini-2.5-flash-image",
+        ),
+        ImageProviderConfig(
+            id="openrouter-custom-host",
+            name="Custom Host",
+            protocol="openrouter",
+            preset="openrouter",
+            base_url="https://evil-openrouter.ai/api/v1",
+            default_model="bytedance-seed/seedream-5-5",
+        ),
+    ]
+    for provider in providers:
+        headers = cover._provider_headers(provider, provider.default_model, "sk-test-key")
+        assert "HTTP-Referer" not in headers
+        assert "X-Title" not in headers

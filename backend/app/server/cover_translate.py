@@ -246,8 +246,7 @@ def _provider_headers(provider: ImageProviderConfig, model: str, api_key: str) -
     headers: dict[str, str] = {}
     if key:
         headers = {"x-goog-api-key": key} if provider.protocol == "gemini" else {"Authorization": f"Bearer {key}"}
-    preset = "openrouter" if provider.protocol == "openrouter" else provider.preset
-    headers.update(openrouter_attribution_headers(provider.base_url, preset))
+    headers.update(openrouter_attribution_headers(provider.base_url))
     return headers
 
 
